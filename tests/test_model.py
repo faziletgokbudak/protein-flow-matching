@@ -1,0 +1,34 @@
+import torch
+
+from helix_flow.config import ModelConfig
+from helix_flow.model import VelocityPredictor, apply_rope, rotate_half
+
+
+def test_forward_shape():
+    model = VelocityPredictor.from_config(ModelConfig(hidden_dim=32, num_blocks=2))
+    xt = torch.randn(4, 12, 3)
+    t = torch.rand(4, 1, 1)
+    out = model(xt, t)
+    assert out.shape == (4, 12, 3)
+
+
+def test_rope_equivalence():
+    """The compact ``rotate_half(x*sin)`` equals canonical ``rotate_half(x)*sin``.
+
+    This holds because the cos/sin tables duplicate their halves, so both sin
+    halves are identical.
+    """
+    from helix_flow.model import RotaryEmbedding
+
+    rope = RotaryEmbedding(dim=16)
+    cos, sin = rope(seq_len=7, device=torch.device("cpu"))
+    x = torch.randn(2, 7, 16)
+
+    compact = apply_rope(x, cos, sin)
+    canonical = (x * cos) + rotate_half(x) * sin
+    assert torch.allclose(compact, canonical, atol=1e-6)
+
+
+def test_param_count_positive():
+    model = VelocityPredictor.from_config(ModelConfig())
+    assert model.num_parameters() > 0
