@@ -56,7 +56,7 @@ class FlowMatching:
         num_steps: int,
         device: torch.device | str,
         generator: torch.Generator | None = None,
-        atoms_per_residue: int = 1,
+        atoms_per_residue: int = 4,
     ) -> torch.Tensor:
         """Generate samples by integrating the learned velocity ODE from t=0 to t=1.
 

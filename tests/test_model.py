@@ -5,10 +5,19 @@ from protein_flow.model import VelocityPredictor, apply_rope, rotate_half
 
 
 def test_forward_shape():
+    """Four atoms per residue in, the same shape out."""
     model = VelocityPredictor.from_config(ModelConfig(hidden_dim=32, num_blocks=2))
-    xt = torch.randn(4, 12, 3)
-    t = torch.rand(4, 1, 1)
+    xt = torch.randn(4, 12, 4, 3)
+    t = torch.rand(4, 1, 1, 1)
     out = model(xt, t)
+    assert out.shape == (4, 12, 4, 3)
+
+
+def test_ca_trace_shape_still_works():
+    """A bare C-alpha trace round-trips when the config asks for one atom."""
+    cfg = ModelConfig(hidden_dim=32, num_blocks=1, atoms_per_residue=1)
+    model = VelocityPredictor.from_config(cfg)
+    out = model(torch.randn(4, 12, 3), torch.rand(4, 1, 1))
     assert out.shape == (4, 12, 3)
 
 

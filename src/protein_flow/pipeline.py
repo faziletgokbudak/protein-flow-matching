@@ -1,15 +1,9 @@
 """Train the flow-matching model on CATH protein backbones and sample from it.
 
-Differences from :class:`~protein_flow.helix_pipeline.HelixFlowPipeline`, all forced by
-moving from one synthetic curve to a real structural database:
-
-*   **Mini-batching.** The helix pipeline kept its entire 1,000-sample dataset
-    resident and took a gradient step on all of it each iteration. CATH offers
-    millions of distinct crops, so batches are drawn fresh every step.
-*   **Warmup then cosine decay**, gradient clipping, and an **EMA** of the
-    weights. Samples are drawn from the EMA copy.
-*   **Periodic evaluation** against held-out real backbones, so training can be
-    judged on backbone geometry rather than on the regression loss alone.
+Mini-batched, with warmup-then-cosine decay, gradient clipping and an
+exponential moving average of the weights. Samples are drawn from the EMA
+copy. Periodic evaluation runs against held-out real backbones, so a run can
+be judged on backbone geometry and not on the regression loss alone.
 """
 
 from __future__ import annotations
@@ -24,12 +18,11 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from .data import NormStats
+from .config import Config, default_config
+from .data import BackboneDataset, NormStats, load_dataset
 from .flow import FlowMatching
 from .metrics import summarise
 from .model import VelocityPredictor
-from .protein_config import ProteinConfig, protein_config
-from .protein_data import ProteinBackboneDataset, load_protein_dataset
 from .utils import get_device, seed_everything
 
 logger = logging.getLogger(__name__)
@@ -63,12 +56,12 @@ def lr_at(step: int, cfg) -> float:
     return cfg.learning_rate * (floor + (1.0 - floor) * cosine)
 
 
-class ProteinFlowPipeline:
+class FlowPipeline:
     """Trains the velocity field on CATH C-alpha backbones and samples from it.
 
     Typical usage::
 
-        pipeline = ProteinFlowPipeline(protein_config())
+        pipeline = FlowPipeline(default_config())
         pipeline.train()
         samples = pipeline.sample()      # (N, L, 3) in angstrom
         pipeline.save("checkpoints/protein.pt")
@@ -76,11 +69,11 @@ class ProteinFlowPipeline:
 
     def __init__(
         self,
-        config: ProteinConfig | None = None,
+        config: Config | None = None,
         device: str | None = None,
-        dataset: ProteinBackboneDataset | None = None,
+        dataset: BackboneDataset | None = None,
     ):
-        self.config = config or protein_config()
+        self.config = config or default_config()
         self.device = get_device(device)
         self.flow = FlowMatching()
         self.model = VelocityPredictor.from_config(self.config.model).to(self.device)
@@ -92,13 +85,13 @@ class ProteinFlowPipeline:
     # ------------------------------------------------------------------ #
     # Data
     # ------------------------------------------------------------------ #
-    def prepare_data(self) -> ProteinBackboneDataset:
+    def prepare_data(self) -> BackboneDataset:
         """Load (downloading and caching if needed) the CATH backbone crops."""
         if self.dataset is not None:
             self.norm_stats = self.dataset.norm_stats
             return self.dataset
 
-        pd = self.config.protein_data
+        pd = self.config.data
         cache = Path(pd.cache_path)
         if not cache.exists():
             from .cath import build_cache, download_cath
@@ -106,7 +99,7 @@ class ProteinFlowPipeline:
             tarball = download_cath(cut=pd.cut, dest=pd.raw_dir)
             build_cache(tarball, cache, min_length=pd.min_segment_length)
 
-        self.dataset = load_protein_dataset(
+        self.dataset = load_dataset(
             cache,
             num_residues=pd.num_residues,
             augment_rotation=pd.augment_rotation,
@@ -141,9 +134,9 @@ class ProteinFlowPipeline:
 
         logger.info(
             "Training on CATH %s | %d crops/step | %d residues | %s params | device=%s",
-            self.config.protein_data.cut,
+            self.config.data.cut,
             cfg.batch_size,
-            self.config.protein_data.num_residues,
+            self.config.data.num_residues,
             f"{self.model.num_parameters():,}",
             self.device,
         )
@@ -202,16 +195,11 @@ class ProteinFlowPipeline:
         gen = summarise(self.sample(num_samples=n))
         assert self.dataset is not None
         real = summarise(self.dataset.reference_crops(n, seed=step, holdout=True))
-        peptide = (
-            f" | C-N {gen['bond_C_N']:.3f} (real {real['bond_C_N']:.3f})"
-            if "bond_C_N" in gen
-            else ""
-        )
         logger.info(
-            "  eval @%d | CA-CA %.3f (real %.3f)%s | clash %.4f (real %.4f) | "
+            "  eval @%d | CA-CA %.3f (real %.3f) | clash %.4f (real %.4f) | "
             "H/E %.0f/%.0f%% (real %.0f/%.0f%%) | Rg %.1f (real %.1f)",
             step,
-            gen["ca_ca_mean"], real["ca_ca_mean"], peptide,
+            gen["ca_ca_mean"], real["ca_ca_mean"],
             gen["clash_fraction"], real["clash_fraction"],
             gen["pct_helix"], gen["pct_strand"], real["pct_helix"], real["pct_strand"],
             gen["radius_of_gyration"], real["radius_of_gyration"],
@@ -228,19 +216,27 @@ class ProteinFlowPipeline:
         num_residues: int | None = None,
         num_steps: int | None = None,
         use_ema: bool = True,
+        seed: int | None = None,
     ) -> torch.Tensor:
-        """Generate backbones in **angstrom**, shape ``(num_samples, L, 3)``."""
+        """Generate backbones in **angstrom**, shape ``(num_samples, L, 4, 3)``.
+
+        Pass ``seed`` to make the draw reproducible.
+        """
         if self.norm_stats is None:
             raise RuntimeError("Call train() or load() before sample().")
 
         cfg = self.config.sample
         model = self.ema.shadow if (use_ema and self.ema is not None) else self.model
+        generator = None
+        if seed is not None:
+            generator = torch.Generator(device=self.device).manual_seed(seed)
         samples = self.flow.sample(
             model,
             num_samples=num_samples or cfg.num_samples,
             num_residues=num_residues or cfg.num_residues,
             num_steps=num_steps or cfg.num_steps,
             device=self.device,
+            generator=generator,
             atoms_per_residue=self.config.model.atoms_per_residue,
         )
         out = self.norm_stats.to(self.device).denormalize(samples)
@@ -271,7 +267,7 @@ class ProteinFlowPipeline:
         logger.info("Saved checkpoint to %s", path)
 
     @classmethod
-    def load(cls, path: str | Path, device: str | None = None) -> "ProteinFlowPipeline":
+    def load(cls, path: str | Path, device: str | None = None) -> FlowPipeline:
         """Reconstruct a ready-to-sample pipeline from a checkpoint."""
         # The checkpoint stores a config dict alongside the tensors, so it has to
         # be unpickled fully. Newer torch defaults to weights_only=True and
@@ -280,7 +276,7 @@ class ProteinFlowPipeline:
             ckpt = torch.load(path, map_location="cpu", weights_only=False)
         except TypeError:
             ckpt = torch.load(path, map_location="cpu")
-        config = ProteinConfig.from_dict(ckpt["config"])
+        config = Config.from_dict(ckpt["config"])
         pipeline = cls(config=config, device=device)
         pipeline.model.load_state_dict(ckpt["model_state"])
         pipeline.model.to(pipeline.device)

@@ -11,11 +11,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import torch
+from test_metrics import build_backbone
 
 from protein_flow import cartoon as C
 from protein_flow.metrics import assign_secondary_structure
-
-from test_metrics import build_backbone
 
 ALPHA = (-57.0, -47.0)
 BETA = (-120.0, 130.0)

@@ -27,9 +27,9 @@ from __future__ import annotations
 
 import logging
 import tarfile
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator, Sequence
 from urllib.request import urlopen
 
 import numpy as np
@@ -107,7 +107,7 @@ def download_cath(cut: str = "S40", dest: str | Path = "data/cath") -> Path:
     url = f"{CATH_BASE}/{name}"
     logger.info("Downloading %s -> %s", url, path)
     tmp = path.with_suffix(".part")
-    with urlopen(url) as response, open(tmp, "wb") as handle:  # noqa: S310
+    with urlopen(url) as response, open(tmp, "wb") as handle:
         total = int(response.headers.get("content-length", 0))
         read = 0
         while chunk := response.read(1 << 20):

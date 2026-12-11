@@ -11,12 +11,11 @@ from __future__ import annotations
 import numpy as np
 import pytest
 import torch
+from test_metrics import build_backbone
 
 from protein_flow.cath import parse_backbone
 from protein_flow.metrics import assign_secondary_structure
 from protein_flow.pdb_io import _runs, backbone_to_pdb, write_pdbs
-
-from test_metrics import build_backbone
 
 ALPHA = (-57.0, -47.0)
 
