@@ -1,7 +1,7 @@
 import torch
 
-from helix_flow.config import DataConfig
-from helix_flow.data import generate_helix_data
+from protein_flow.config import DataConfig
+from protein_flow.data import generate_helix_data
 
 
 def test_shapes_and_normalisation():

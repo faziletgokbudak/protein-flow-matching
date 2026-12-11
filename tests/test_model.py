@@ -1,7 +1,7 @@
 import torch
 
-from helix_flow.config import ModelConfig
-from helix_flow.model import VelocityPredictor, apply_rope, rotate_half
+from protein_flow.config import ModelConfig
+from protein_flow.model import VelocityPredictor, apply_rope, rotate_half
 
 
 def test_forward_shape():
@@ -18,7 +18,7 @@ def test_rope_equivalence():
     This holds because the cos/sin tables duplicate their halves, so both sin
     halves are identical.
     """
-    from helix_flow.model import RotaryEmbedding
+    from protein_flow.model import RotaryEmbedding
 
     rope = RotaryEmbedding(dim=16)
     cos, sin = rope(seq_len=7, device=torch.device("cpu"))

@@ -22,3 +22,8 @@ checkpoints/
 .DS_Store
 .idea/
 .vscode/
+
+# datasets and run artefacts
+data/
+runs/
+checkpoints/

@@ -26,11 +26,28 @@ class DataConfig:
 
 @dataclass(frozen=True)
 class ModelConfig:
-    """Architecture hyper-parameters for the velocity predictor."""
+    """Architecture hyper-parameters for the velocity predictor.
+
+    The defaults reproduce the original single-head, scalar-time-conditioned
+    model used for the synthetic helix. ``num_heads`` and ``time_embed_dim``
+    are what the protein configuration raises -- see
+    :func:`~protein_flow.protein_config.protein_config`.
+    """
 
     hidden_dim: int = 128
     num_blocks: int = 4
     rope_base: float = 10000.0
+    #: Attention heads. RoPE is applied per head, so ``hidden_dim`` must divide.
+    num_heads: int = 1
+    #: Width of the sinusoidal time embedding. ``0`` keeps the original
+    #: behaviour of concatenating the raw scalar ``t`` to every token.
+    time_embed_dim: int = 0
+    #: Dropout inside attention and the feed-forward block.
+    dropout: float = 0.0
+    #: Backbone atoms per residue. 1 is a bare C-alpha trace; 4 is the full
+    #: N, CA, C, O backbone, giving the model 4 * 3 = 12 values per position.
+    #: RoPE indexes residues either way, so sequence geometry is unchanged.
+    atoms_per_residue: int = 1
 
 
 @dataclass(frozen=True)

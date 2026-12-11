@@ -1,4 +1,7 @@
-"""Command-line entry point: ``python -m helix_flow ...``.
+"""Command-line entry point for the synthetic-helix demo.
+
+``python -m protein_flow ...`` trains and samples the toy 3D helix the project
+started from. The protein model is trained with ``scripts/train_protein.py``.
 
 Subcommands
 -----------
@@ -12,7 +15,7 @@ import argparse
 import logging
 
 from .config import Config
-from .pipeline import HelixFlowPipeline
+from .helix_pipeline import HelixFlowPipeline
 
 
 def _configure_logging() -> None:
@@ -76,7 +79,7 @@ def _exists(path: str) -> bool:
 
 def main() -> None:
     _configure_logging()
-    parser = argparse.ArgumentParser(prog="helix_flow", description=__doc__)
+    parser = argparse.ArgumentParser(prog="protein_flow", description=__doc__)
     parser.add_argument("--device", default=None, help="cpu, cuda, or mps (auto if unset)")
     parser.add_argument("--num-steps", type=int, default=5000, help="training steps")
     parser.add_argument("--seed", type=int, default=0)

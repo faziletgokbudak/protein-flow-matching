@@ -1,11 +1,11 @@
 import torch
 from torch import nn
 
-from helix_flow.config import Config, DataConfig, ModelConfig, SampleConfig, TrainConfig
-from helix_flow.data import generate_helix_data
-from helix_flow.flow import FlowMatching
-from helix_flow.model import VelocityPredictor
-from helix_flow.pipeline import HelixFlowPipeline
+from protein_flow.config import Config, DataConfig, ModelConfig, SampleConfig, TrainConfig
+from protein_flow.data import generate_helix_data
+from protein_flow.flow import FlowMatching
+from protein_flow.model import VelocityPredictor
+from protein_flow.helix_pipeline import HelixFlowPipeline
 
 
 def test_interpolation_endpoints_and_velocity():

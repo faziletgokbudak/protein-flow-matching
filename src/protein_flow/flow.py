@@ -38,7 +38,10 @@ class FlowMatching:
             match the shape of ``x1``.
         """
         x0 = torch.randn(x1.shape, generator=generator, device=x1.device)  # noise
-        t = torch.rand(x1.shape[0], device=x1.device).view(-1, 1, 1)  # (N, 1, 1) in [0, 1)
+        # One time per sample, broadcast over every trailing axis, so this works
+        # for a C-alpha trace (N, L, 3) and a full backbone (N, L, A, 3) alike.
+        t_shape = (x1.shape[0],) + (1,) * (x1.ndim - 1)
+        t = torch.rand(x1.shape[0], device=x1.device).view(t_shape)
 
         x_t = t * x1 + (1 - t) * x0  # straight-line interpolation
         v_gt = x1 - x0  # constant target velocity along the line
@@ -53,21 +56,26 @@ class FlowMatching:
         num_steps: int,
         device: torch.device | str,
         generator: torch.Generator | None = None,
+        atoms_per_residue: int = 1,
     ) -> torch.Tensor:
         """Generate samples by integrating the learned velocity ODE from t=0 to t=1.
 
         Returns coordinates in the *normalised* space; callers should apply the
-        dataset :class:`~helix_flow.data.NormStats` to recover real coordinates.
+        dataset :class:`~protein_flow.data.NormStats` to recover real coordinates.
         """
         was_training = model.training
         model.eval()
 
-        xt = torch.randn(
-            num_samples, num_residues, 3, generator=generator, device=device
+        shape = (
+            (num_samples, num_residues, 3)
+            if atoms_per_residue == 1
+            else (num_samples, num_residues, atoms_per_residue, 3)
         )
+        xt = torch.randn(shape, generator=generator, device=device)
+        t_shape = (num_samples,) + (1,) * (len(shape) - 1)
         dt = 1.0 / num_steps
         for step in range(num_steps):
-            t_now = torch.full((num_samples, 1, 1), step / num_steps, device=device)
+            t_now = torch.full(t_shape, step / num_steps, device=device)
             pred_v = model(xt, t_now)
             xt = xt + pred_v * dt
 
